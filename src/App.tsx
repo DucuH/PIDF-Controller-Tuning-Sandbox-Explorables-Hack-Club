@@ -189,6 +189,31 @@ export default function App() {
   }, [challengeActive]);
 
   useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.matches('input, textarea, select')) return;
+      if (event.key.toLowerCase() === 'l') setActiveView('learn');
+      if (event.key.toLowerCase() === 'd') setActiveView('dashboard');
+      if (event.key.toLowerCase() === 'r') {
+        setGains(DEFAULT_GAINS);
+        setTarget(0.72);
+        setGravity(true);
+        setFriction(true);
+        setNoise(false);
+        setExtraLoad(false);
+        setTelemetry([]);
+        simulationRef.current?.reset();
+      }
+      if (event.code === 'Space') {
+        event.preventDefault();
+        simulationRef.current?.nudge();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  useEffect(() => {
     let frame = 0;
     const syncScrollEffects = () => {
       const scrollable = document.documentElement.scrollHeight - window.innerHeight;
@@ -393,6 +418,10 @@ export default function App() {
   const lesson = LESSONS.find((item) => item.key === selectedLesson) ?? LESSONS[0];
   const challenge = CHALLENGES[challengeIndex];
   const perfectTune = PERFECT_TUNES[rig];
+  const controlHealth = Math.max(0, Math.min(100,
+    100 - Math.abs(snapshot.terms.error) * 72 - overshoot * .35 - snapshot.terms.windup * 34
+  ));
+  const healthLabel = controlHealth > 82 ? 'LOCKED IN' : controlHealth > 58 ? 'STABLE' : controlHealth > 34 ? 'HUNTING' : 'CHAOTIC';
 
   return (
     <main className="app-shell">
@@ -423,11 +452,6 @@ export default function App() {
         <div className="hero-copy">
           <h1>How robots hit their target.</h1>
           <p className="lede">Drag the target. Grab the mass. Feel four numbers pull, remember, brake, and predict.</p>
-          <div className="hero-status">
-            <span className={settled ? 'settled visible' : 'settled'}>SETTLED ✓</span>
-            <span className="mono">ERROR {Math.abs(snapshot.terms.error * 100).toFixed(1)}%</span>
-            <button type="button" className="mute-button" onClick={() => setMuted((value) => !value)}>{muted ? 'SOUND OFF' : 'SOUND ON'}</button>
-          </div>
         </div>
         <div className="hero-lab">
           <div className="hero-rig-column">
@@ -444,15 +468,34 @@ export default function App() {
               <button type="button" onClick={makeSloth}>🐌 Make Sloth</button>
             </div>
             <div className="perfect-dock">
-              <button
-                type="button"
-                className="perfect-button"
-                aria-expanded={showPerfect}
-                onClick={() => setShowPerfect((open) => !open)}
-              >
-                <span>{showPerfect ? 'Hide perfect tune' : 'Show perfect PIDF values'}</span>
-                <b>{showPerfect ? '−' : '+'}</b>
-              </button>
+              <div className="dock-actions">
+                <div className="control-health">
+                  <div className="control-health-head">
+                    <span>CONTROL HEALTH</span>
+                    <b>{healthLabel}</b>
+                  </div>
+                  <div className="control-health-track"><i style={{ width: `${controlHealth}%` }} /></div>
+                  <div className="control-health-readout">
+                    <span>{controlHealth.toFixed(0)}%</span>
+                    <small>Live stability signal</small>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="perfect-button"
+                  aria-expanded={showPerfect}
+                  onClick={() => setShowPerfect((open) => !open)}
+                >
+                  <span>{showPerfect ? 'Hide perfect tune' : 'Show perfect PIDF values'}</span>
+                  <b>{showPerfect ? '−' : '+'}</b>
+                </button>
+              </div>
+              <div className="keyboard-hints" aria-label="Keyboard shortcuts">
+                <span><kbd>L</kbd> Learn</span>
+                <span><kbd>D</kbd> Dashboard</span>
+                <span><kbd>R</kbd> Reset</span>
+                <span><kbd>Space</kbd> Disturb</span>
+              </div>
               {showPerfect && (
                 <div className="perfect-panel">
                   <div className="perfect-panel-head">
@@ -483,6 +526,12 @@ export default function App() {
                 </div>
               )}
             </div>
+          </div>
+          <div className="dashboard-status" aria-label="Live simulation status">
+            <span className="dashboard-error mono">ERROR {Math.abs(snapshot.terms.error * 100).toFixed(1)}%</span>
+            <button type="button" className="mute-button" onClick={() => setMuted((value) => !value)}>
+              {muted ? 'SOUND OFF' : 'SOUND ON'}
+            </button>
           </div>
           <ControlPanel
             gains={gains} onGainChange={changeGain} rig={rig} onRigChange={setRig}
