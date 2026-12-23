@@ -24,7 +24,7 @@ type LessonKey = keyof Gains;
 
 const PERFECT_TUNES = {
   arm: {
-    gains: { p: 4.2, i: 0.55, d: 0.72, f: 0.72 },
+    gains: { p: 2.5, i: 0.3, d: 1.5, f: 0.86 },
     target: 0.72,
     gravity: true,
     friction: true,
@@ -32,14 +32,41 @@ const PERFECT_TUNES = {
     extraLoad: false,
   },
   flywheel: {
-    gains: { p: 3.8, i: 0.28, d: 0.55, f: 0.55 },
+    gains: { p: 9, i: 0.5, d: 2.5, f: 0.3 },
     target: 0.72,
     gravity: false,
     friction: true,
     noise: false,
     extraLoad: false,
   },
+  precision: {
+    gains: { p: 3.9, i: 1.4, d: 0.95, f: 0.15 },
+    target: 0.72,
+    gravity: true,
+    friction: false,
+    noise: false,
+    extraLoad: false,
+  },
+  gravity: {
+    gains: { p: 4, i: 0.4, d: 1.5, f: 1.2 },
+    target: 0.72,
+    gravity: true,
+    friction: true,
+    noise: false,
+    extraLoad: true,
+  },
+  chaos: {
+    gains: { p: 4, i: 0.4, d: 1.5, f: 1.2 },
+    target: 0.72,
+    gravity: true,
+    friction: true,
+    noise: false,
+    extraLoad: true,
+  },
 } as const;
+
+const CHALLENGE_PERFECT_KEYS: Array<'precision' | 'gravity' | 'chaos'> =
+  ['precision', 'gravity', 'chaos'];
 
 const CHALLENGES = [
   {
@@ -75,7 +102,7 @@ const CHALLENGES = [
     target: 0.72,
     gravity: true,
     friction: true,
-    noise: true,
+    noise: false,
     extraLoad: true,
   },
 ] as const;
@@ -378,7 +405,8 @@ export default function App() {
     setNoise(false); setExtraLoad(false); setTelemetry([]); simulationRef.current?.reset();
   };
   const applyPerfectTune = () => {
-    const tune = PERFECT_TUNES[rig];
+    const tuneKey = challengeActive ? CHALLENGE_PERFECT_KEYS[challengeIndex] : rig;
+    const tune = PERFECT_TUNES[tuneKey];
     setGains(tune.gains);
     setTarget(tune.target);
     setGravity(tune.gravity);
@@ -386,6 +414,8 @@ export default function App() {
     setNoise(tune.noise);
     setExtraLoad(tune.extraLoad);
     simulationRef.current?.reset();
+    settledSince.current = 0;
+    setSettled(false);
     peakRef.current = 0;
     startedRef.current = performance.now();
   };
@@ -417,11 +447,26 @@ export default function App() {
   const derivative = snapshot.terms.d / Math.max(0.01, gains.d);
   const lesson = LESSONS.find((item) => item.key === selectedLesson) ?? LESSONS[0];
   const challenge = CHALLENGES[challengeIndex];
-  const perfectTune = PERFECT_TUNES[rig];
-  const controlHealth = Math.max(0, Math.min(100,
-    100 - Math.abs(snapshot.terms.error) * 72 - overshoot * .35 - snapshot.terms.windup * 34
+  const perfectTuneKey = challengeActive ? CHALLENGE_PERFECT_KEYS[challengeIndex] : rig;
+  const perfectTune = PERFECT_TUNES[perfectTuneKey];
+  const perfectSituation = challengeActive
+    ? CHALLENGES[challengeIndex].title
+    : rig === 'arm' ? 'Gravity arm' : 'Velocity flywheel';
+  const isCentered = settled && Math.abs(snapshot.terms.error) <= 0.01 && Math.abs(snapshot.velocity) <= 0.02;
+  const controlHealth = isCentered ? 100 : Math.max(0, Math.min(100,
+    100 - Math.abs(snapshot.terms.error) * 72 - snapshot.terms.windup * 34
   ));
   const healthLabel = controlHealth > 82 ? 'LOCKED IN' : controlHealth > 58 ? 'STABLE' : controlHealth > 34 ? 'HUNTING' : 'CHAOTIC';
+  const termMix = [
+    { key: 'p' as const, label: 'P', value: snapshot.terms.p, color: '#2563eb' },
+    { key: 'i' as const, label: 'I', value: snapshot.terms.i, color: '#f59e0b' },
+    { key: 'd' as const, label: 'D', value: snapshot.terms.d, color: '#ef4444' },
+    { key: 'f' as const, label: 'F', value: snapshot.terms.f, color: '#10b981' },
+  ];
+  const mixTotal = termMix.reduce((sum, term) => sum + Math.abs(term.value), 0);
+  const dominantTerm = termMix.reduce((best, term) =>
+    Math.abs(term.value) > Math.abs(best.value) ? term : best
+  );
 
   return (
     <main className="app-shell">
@@ -474,7 +519,21 @@ export default function App() {
                     <span>CONTROL HEALTH</span>
                     <b>{healthLabel}</b>
                   </div>
-                  <div className="control-health-track"><i style={{ width: `${controlHealth}%` }} /></div>
+                  <div
+                    className="control-health-track"
+                    role="progressbar"
+                    aria-label="Control health"
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={Math.round(controlHealth)}
+                  >
+                    <i
+                      style={{
+                        width: '100%',
+                        transform: `scaleX(${controlHealth / 100})`,
+                      }}
+                    />
+                  </div>
                   <div className="control-health-readout">
                     <span>{controlHealth.toFixed(0)}%</span>
                     <small>Live stability signal</small>
@@ -501,7 +560,7 @@ export default function App() {
                   <div className="perfect-panel-head">
                     <div>
                       <span>Balanced starting tune</span>
-                      <b>{rig === 'arm' ? 'Gravity arm' : 'Velocity flywheel'}</b>
+                      <b>{perfectSituation}</b>
                     </div>
                     <button type="button" onClick={applyPerfectTune}>Apply values →</button>
                   </div>
@@ -510,7 +569,11 @@ export default function App() {
                       ['P', perfectTune.gains.p, 'Spring', 'Pulls the robot toward error quickly.'],
                       ['I', perfectTune.gains.i, 'Memory', 'Removes the small leftover error without becoming wild.'],
                       ['D', perfectTune.gains.d, 'Brake', 'Softens the stop and prevents ringing.'],
-                      ['F', perfectTune.gains.f, 'Smart guess', rig === 'arm' ? 'Carries the known gravity load before error appears.' : 'Predicts the required velocity effort before error appears.'],
+                      ['F', perfectTune.gains.f, 'Smart guess', perfectTuneKey === 'flywheel'
+                        ? 'Predicts the required velocity effort before error appears.'
+                        : perfectTuneKey === 'precision'
+                          ? 'Keeps a small open-loop offset while feedback does the precision work.'
+                          : 'Carries the known gravity load before error appears.'],
                     ] as const).map(([letter, value, name, reason]) => (
                       <div key={letter} className={`perfect-value perfect-${letter.toLowerCase()}`}>
                         <span>{letter}</span>
@@ -521,7 +584,7 @@ export default function App() {
                     ))}
                   </div>
                   <p className="perfect-note">
-                    These are strong starting values for this exact simulation—not universal constants. The arm uses gravity feedforward; the flywheel uses a smoother, lower-energy mix.
+                    These values are tuned for the current situation—not universal constants. The challenge tunes account for friction, load, and the required settling behavior.
                   </p>
                 </div>
               )}
@@ -539,6 +602,37 @@ export default function App() {
             onToggle={toggle} onNudge={nudge} onReset={reset} presets={PRESETS}
             onPreset={applyPreset} activeTerm={activeTerm} onActiveTerm={setActiveTerm}
           />
+          <div className="control-mix" aria-label="Live PIDF control mix">
+            <div className="control-mix-head">
+              <span>LIVE FORCE MIX</span>
+              <b>{dominantTerm.label} DRIVING</b>
+            </div>
+            <div className="control-mix-list">
+              {termMix.map((term) => {
+                const strength = mixTotal > 0 ? Math.abs(term.value) / mixTotal * 100 : 0;
+                return (
+                  <button
+                    type="button"
+                    key={term.key}
+                    className={activeTerm === term.key ? 'active' : ''}
+                    onMouseEnter={() => setActiveTerm(term.key)}
+                    onMouseLeave={() => setActiveTerm(null)}
+                    onFocus={() => setActiveTerm(term.key)}
+                    onBlur={() => setActiveTerm(null)}
+                    onClick={() => {
+                      setActiveTerm(term.key);
+                      window.setTimeout(() => setActiveTerm(null), 650);
+                    }}
+                    aria-label={`Highlight ${term.label} contribution`}
+                  >
+                    <span className="mix-letter" style={{ color: term.color }}>{term.label}</span>
+                    <i><b style={{ width: `${Math.max(4, strength)}%`, background: term.color }} /></i>
+                    <span className="mix-value">{term.value.toFixed(2)}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         </div>
       </section>
 

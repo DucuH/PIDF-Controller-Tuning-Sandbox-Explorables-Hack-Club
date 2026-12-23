@@ -274,8 +274,6 @@ function drawArm(context: CanvasRenderingContext2D, width: number, height: numbe
   }
   context.fillStyle = '#1A1A1A';
   context.font = '700 11px JetBrains Mono, monospace';
-  context.fillText(`TARGET ${(snapshot.target * 100).toFixed(0)}%`, railX + 18, targetY - 12);
-  context.fillText(`ACTUAL ${(snapshot.position * 100).toFixed(0)}%`, railX + 18, actualY + 42);
 }
 
 function drawFlywheel(context: CanvasRenderingContext2D, width: number, height: number, snapshot: SimulationSnapshot, history: Array<{ position: number }>, activeTerm: 'p' | 'i' | 'd' | 'f' | null) {
